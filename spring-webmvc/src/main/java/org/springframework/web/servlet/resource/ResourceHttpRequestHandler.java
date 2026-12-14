@@ -57,6 +57,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.support.WebContentGenerator;
+import org.springframework.web.util.UriUtils;
 
 /**
  * {@code HttpRequestHandler} that serves static resources in an optimized way
@@ -444,6 +445,11 @@ public class ResourceHttpRequestHandler extends WebContentGenerator
 	 * @since 3.2.12
 	 */
 	protected String processPath(String path) {
+		path = cleanLeadingSlash(path);
+		return normalizePath(path);
+	}
+
+	private String cleanLeadingSlash(String path) {
 		boolean slash = false;
 		for (int i = 0; i < path.length(); i++) {
 			if (path.charAt(i) == '/') {
@@ -461,6 +467,32 @@ public class ResourceHttpRequestHandler extends WebContentGenerator
 			}
 		}
 		return (slash ? "/" : "");
+	}
+
+	private static String normalizePath(String path) {
+		String result = path;
+		result = decode(result);
+		if (result.contains("%")) {
+			result = decode(result);
+		}
+		if (!StringUtils.hasText(result)) {
+			return result;
+		}
+		// Backslashes are not replaced before this point, so check for "..\"
+		// sequences as well (StringUtils#cleanPath replaces them)
+		if (StringUtils.replace(result, "\\", "/").contains("../")) {
+			return StringUtils.cleanPath(result);
+		}
+		return path;
+	}
+
+	private static String decode(String path) {
+		try {
+			return UriUtils.decode(path, "UTF-8");
+		}
+		catch (Exception ex) {
+			return "";
+		}
 	}
 
 	/**
@@ -498,14 +530,13 @@ public class ResourceHttpRequestHandler extends WebContentGenerator
 				return true;
 			}
 		}
-		if (path.contains("..")) {
-			path = StringUtils.cleanPath(path);
-			if (path.contains("../")) {
-				if (logger.isTraceEnabled()) {
-					logger.trace("Path contains \"../\" after call to StringUtils#cleanPath.");
-				}
-				return true;
+		// Check without StringUtils#cleanPath, which would cancel ".." against an empty
+		// path segment; processPath does not replace backslashes, so check "..\" as well
+		if (StringUtils.replace(path, "\\", "/").contains("../")) {
+			if (logger.isTraceEnabled()) {
+				logger.trace("Path contains \"../\" after call to StringUtils#cleanPath.");
 			}
+			return true;
 		}
 		return false;
 	}
